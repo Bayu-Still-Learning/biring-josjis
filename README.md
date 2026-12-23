@@ -1,13 +1,15 @@
-# ChitMasTreeeee
+# Biring Josjis — Animasi Pohon Natal 3D
 
-A 100% pure-code animated 3D ASCII Christmas tree with snowfall, pixel-art characters & gifts, a live-typing macOS code editor panel, customizable recipient speech bubble, and client-side H.264 MP4 export.
+Proyek animasi pohon Natal 3D berbasis kode ASCII lengkap dengan efek salju, karakter & kado *pixel art* kustom, panel editor kode ala macOS, balon ucapan yang bisa diatur, serta fitur ekspor video MP4 langsung dari browser.
 
-## Features
-- **3D Rotating ASCII Christmas Tree**: 5-tier scalloped pine silhouette, fine point-cloud ASCII density, curved 3D base, spiral fairy lights with local needle illumination, clustered ruby/gold/cyan ornaments, and a sharp 5-pointed crown star.
-- **Pure-Code Pixel Art**: High-detail seamless pixel-art presents, 3 bunnies with floating hearts, waving Santa Claus with gift sack, and `"MERRY CHRISTMAS"` gradient pixel banner.
-- **Interactive Controls** (hover near the bottom of the 9:16 stage):
-  - `Space` — Play / Pause
-  - `R` — Replay from `0.0s`
-  - `C` — Toggle the live-typing macOS code panel
-  - **To:** input (or `?to=Name` URL param; empty `?to=` hides the bubble)
-  - **⏺ MP4** — Export a `720×1280` H.264 `.mp4` directly in the browser
+## Fitur Utama
+
+* **Pohon Natal ASCII 3D Berputar:** Siluet pohon pinus 5 tingkat dengan kepadatan *point-cloud* ASCII halus, dasar 3D melengkung, lampu hias melingkar, ornamen merah/emas/cyan, dan bintang puncak 5 sudut.
+* **Karakter & Kado Pixel Art Kustom:** Menampilkan 4 gambar PNG kustom dari folder `img/` yang tersebar rapi di sekitar pohon (2 di bawah dan 2 di sisi kiri-kanan pohon) dengan animasi mengayun (*floating*), goyangan halus, dan efek cahaya (*soft glow*), 5 kotak kado sejajar di bawah pohon, serta banner teks gradasi `"MERRY CHRISTMAS BIRINGCU 🌻"`.
+* **Balon Ucapan Kustom:** Balon ucapan `"josjis"` di atas karakter kanan bawah yang posisinya ikut bergerak mengikuti animasi dan dapat diubah langsung lewat kotak input di pojok kanan bawah atau parameter URL.
+* **Kontrol Interaktif** (arahkan kursor ke bagian bawah layar 9:16):
+  * `Space` — Putar / Jeda (*Play / Pause*)
+  * `R` — Putar ulang dari `0.0s`
+  * `C` — Tampilkan / sembunyikan panel editor kode ala macOS
+  * Input `To:` (atau gunakan parameter URL `?to=Nama`; kosongkan `?to=` untuk menyembunyikan balon ucapan)
+  * **MP4** — Ekspor animasi ke video `.mp4` (H.264 `720×1280`) langsung di browser
