@@ -168,7 +168,7 @@ function renderSceneToContext(targetCtx, t) {
   sprites.drawPresents(targetCtx, t, 654 + yShift);
   // Pass trimmed recipient directly (fallback only if undefined/null, not when explicitly cleared)
   const recipientName = recipientInput.value.trim();
-  sprites.drawCharacters(targetCtx, t, recipientName, 654 + yShift, sceneH);
+  sprites.drawCharacters(targetCtx, t, recipientName, 654 + yShift, sceneH, WIDTH);
   sprites.drawAmbientFireflies(targetCtx, t, 654 + yShift);
   sprites.drawClickBursts(targetCtx, t);
   sprites.drawVignette(targetCtx, sceneH);
@@ -625,6 +625,7 @@ recordBtn.addEventListener('click', () => {
 window.__christmasApp = {
   rerender() {
     renderFrame(elapsed);
+    updateHud();
   },
   setTime(sec) {
     elapsed = sec;

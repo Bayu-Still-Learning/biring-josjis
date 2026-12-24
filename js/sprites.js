@@ -585,33 +585,71 @@ function drawMagicSparkleBurst(ctx, cx, cy, age, seedOffset) {
   ctx.restore();
 }
 
+function buildCachedSprite(img, targetHeight) {
+  try {
+    if (!img || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
+    const scaleFactor = 2; // 2x supersampling untuk HiDPI di HP agar tetap tajam & ringan di GPU
+    const outH = Math.max(1, Math.round(targetHeight * scaleFactor));
+    const outW = Math.max(1, Math.round(img.naturalWidth * (outH / img.naturalHeight)));
+    const off = document.createElement('canvas');
+    off.width = outW;
+    off.height = outH;
+    const octx = off.getContext('2d');
+    if (!octx) return null;
+    octx.imageSmoothingEnabled = false;
+    octx.drawImage(img, 0, 0, outW, outH);
+    return off;
+  } catch (_) {
+    return null;
+  }
+}
+
 function initCharacterImages() {
   if (typeof window.CHARACTER_IMAGES_PATCHED !== 'undefined') return;
   window.CHARACTER_IMAGES_PATCHED = true;
   window.CHARACTER_IMAGES = [
-    { src: './img/gambar1.png', image: null, loaded: false },
-    { src: './img/gambar2.png', image: null, loaded: false },
-    { src: './img/gambar3.png', image: null, loaded: false },
-    { src: './img/gambar4.png', image: null, loaded: false },
+    { src: './img/gambar1.png', image: null, spriteCanvas: null, loaded: false, retries: 0 },
+    { src: './img/gambar2.png', image: null, spriteCanvas: null, loaded: false, retries: 0 },
+    { src: './img/gambar3.png', image: null, spriteCanvas: null, loaded: false, retries: 0 },
+    { src: './img/gambar4.png', image: null, spriteCanvas: null, loaded: false, retries: 0 },
   ];
   window.CHARACTER_TARGET_HEIGHT = 86;
-  // Variabel posisi relatif terhadap baselineY agar mudah diatur manual & responsif terhadap mode Code / Fullscreen
+  // Rasio posisi X (0..1 terhadap lebar canvas 576) dan offsetY relatif terhadap baselineY
   window.CHARACTER_POSITIONS = [
-    { x: 64,  offsetY: -102 }, // Karakter 1: bawah kiri (di kiri kado, kaki aman di atas tepi bawah)
-    { x: 400, offsetY: -102 }, // Karakter 2: bawah kanan (di kanan kado, memberi ruang rapi untuk 5 kado)
-    { x: 24,  offsetY: -315 }, // Karakter 3: sisi kiri tengah pohon (area kosong luar cabang pohon)
-    { x: 472, offsetY: -315 }, // Karakter 4: sisi kanan tengah pohon (area kosong luar cabang pohon)
+    { ratioX: 64 / 576,  x: 64,  offsetY: -102 }, // Karakter 1: bawah kiri (di kiri kado)
+    { ratioX: 400 / 576, x: 400, offsetY: -102 }, // Karakter 2: bawah kanan (di kanan kado)
+    { ratioX: 24 / 576,  x: 24,  offsetY: -315 }, // Karakter 3: sisi kiri tengah pohon
+    { ratioX: 472 / 576, x: 472, offsetY: -315 }, // Karakter 4: sisi kanan tengah pohon
   ];
+
   for (const char of window.CHARACTER_IMAGES) {
     const img = new Image();
-    img.onload = () => {
+    img.decoding = 'async';
+    const finalizeLoad = () => {
       char.loaded = true;
+      if (!char.spriteCanvas) {
+        char.spriteCanvas = buildCachedSprite(img, window.CHARACTER_TARGET_HEIGHT);
+      }
       if (window.__christmasApp && typeof window.__christmasApp.rerender === 'function') {
         window.__christmasApp.rerender();
       }
     };
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(finalizeLoad).catch(finalizeLoad);
+      } else {
+        finalizeLoad();
+      }
+    };
     img.onerror = () => {
-      console.warn('Gagal memuat gambar karakter:', char.src);
+      if (char.retries < 2) {
+        char.retries += 1;
+        setTimeout(() => {
+          img.src = `${char.src}?retry=${char.retries}`;
+        }, 700 * char.retries);
+      } else {
+        console.warn('Gagal memuat gambar karakter:', char.src);
+      }
     };
     img.src = char.src;
     char.image = img;
@@ -1053,7 +1091,7 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
     ctx.restore();
   }
 
-  drawCharacters(ctx, t, recipient = 'josjis', baselineY = 654, sceneH = 690) {
+  drawCharacters(ctx, t, recipient = 'josjis', baselineY = 654, sceneH = 690, canvasW = 576) {
     initCharacterImages();
     // Tahan keempat karakter hingga teks "MERRY CHRISTMAS BIRINGCU 🌻" mulai muncul (t = 8.8s)
     const BANNER_START_T = 8.8;
@@ -1069,10 +1107,10 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
 
     // Fallback default slot jika CHARACTER_POSITIONS belum tersedia
     const slots = window.CHARACTER_POSITIONS || [
-      { x: 64,  offsetY: -102 },
-      { x: 400, offsetY: -102 },
-      { x: 24,  offsetY: -315 },
-      { x: 472, offsetY: -315 },
+      { ratioX: 64 / 576,  x: 64,  offsetY: -102 },
+      { ratioX: 400 / 576, x: 400, offsetY: -102 },
+      { ratioX: 24 / 576,  x: 24,  offsetY: -315 },
+      { ratioX: 472 / 576, x: 472, offsetY: -315 },
     ];
 
     const actualDrawPositions = [];
@@ -1086,25 +1124,32 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
       }
 
       const enterP = clamp(age / ENTER_DUR, 0, 1);
-      const fadeIn = easeOutCubic(enterP);
-      const popScale = easePopScale(enterP);
-      const slideUpY = (1 - easeOutCubic(enterP)) * 30;
+      const isEntered = enterP >= 0.999;
+      const fadeIn = isEntered ? 1 : Math.max(0.08, easeOutCubic(enterP));
+      const popScale = isEntered ? 1 : easePopScale(enterP);
+      const slideUpY = isEntered ? 0 : (1 - easeOutCubic(enterP)) * 30;
 
       const char = IMGS[i];
-      const slot = slots[i] || { x: 40 + i * 110, offsetY: -102 };
-      const floatBlend = easeOutCubic(enterP);
+      const slot = slots[i] || { ratioX: (40 + i * 110) / 576, x: 40 + i * 110, offsetY: -102 };
+      const floatBlend = isEntered ? 1 : easeOutCubic(enterP);
       const floatY = Math.sin(t * 2.5 + i) * 7 * floatBlend;
       const swayAngle = Math.sin(t * 2 + i) * 0.04 * floatBlend;
 
-      if (char.image && char.image.complete && char.image.naturalWidth > 0 && char.image.naturalHeight > 0) {
-        const img = char.image;
+      const img = char.image;
+      const isReady = Boolean(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
+      if (isReady) {
+        if (!char.spriteCanvas) {
+          char.spriteCanvas = buildCachedSprite(img, targetHeight);
+        }
+        const drawSource = char.spriteCanvas || img;
         const drawnHeight = targetHeight;
         const drawnWidth = img.naturalWidth * (drawnHeight / img.naturalHeight);
 
-        // Pastikan posisi tidak melewati batas kiri/kanan/bawah area scene aktif
-        const clampedX = clamp(slot.x, 8, 576 - drawnWidth - 8);
+        // Hitung posisi X secara proporsional terhadap lebar kanvas agar selalu aman di dalam layar
+        const rawX = typeof slot.ratioX === 'number' ? slot.ratioX * canvasW : slot.x;
+        const clampedX = clamp(rawX, 8, canvasW - drawnWidth - 8);
         const baseY = clamp(baselineY + slot.offsetY + floatY, 8, sceneH - drawnHeight - 8);
-        const drawY = baseY + slideUpY;
+        const drawY = clamp(baseY + slideUpY, 8, sceneH - drawnHeight - 4);
         const cx = clampedX + drawnWidth / 2;
         const cy = drawY + drawnHeight / 2;
 
@@ -1130,21 +1175,14 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
         ctx.fill();
         ctx.restore();
 
-        // 2) Gambar karakter dengan pop-in scale, fade-in, slide-up, sway, & soft glow
+        // 2) Gambar karakter tajam (menggunakan offscreen spriteCanvas agar ringan & bebas bug shadowBlur di HP)
         ctx.save();
         ctx.imageSmoothingEnabled = false;
         ctx.translate(cx, cy);
         ctx.rotate(swayAngle);
         ctx.scale(popScale, popScale);
-
-        ctx.globalAlpha = 0.24 * fadeIn;
-        ctx.shadowColor = '#fff6b3';
-        ctx.shadowBlur = 22;
-        ctx.drawImage(img, -drawnWidth / 2, -drawnHeight / 2, drawnWidth, drawnHeight);
-
-        ctx.shadowBlur = 0;
         ctx.globalAlpha = fadeIn;
-        ctx.drawImage(img, -drawnWidth / 2, -drawnHeight / 2, drawnWidth, drawnHeight);
+        ctx.drawImage(drawSource, -drawnWidth / 2, -drawnHeight / 2, drawnWidth, drawnHeight);
         ctx.restore();
 
         // 3) Ledakan partikel magic sparkle burst tepat saat karakter muncul
@@ -1152,9 +1190,10 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
 
         actualDrawPositions.push({ x: clampedX, y: drawY, drawnWidth, drawnHeight });
       } else {
+        const rawX = typeof slot.ratioX === 'number' ? slot.ratioX * canvasW : slot.x;
         actualDrawPositions.push({
-          x: slot.x,
-          y: baselineY + slot.offsetY + floatY + slideUpY,
+          x: clamp(rawX, 8, canvasW - targetHeight - 8),
+          y: clamp(baselineY + slot.offsetY + floatY + slideUpY, 8, sceneH - targetHeight - 8),
           drawnWidth: targetHeight,
           drawnHeight: targetHeight,
         });
@@ -1171,9 +1210,9 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
       const cleanRecipient = typeof recipient === 'string' ? recipient.trim() : 'josjis';
       if (cleanRecipient.length > 0) {
         const pos = actualDrawPositions[1];
-        // Jaga agar balon ucapan tidak terpotong di tepi kanan canvas (576px) + mengapung halus
+        // Jaga agar balon ucapan tidak terpotong di tepi kanan canvas + mengapung halus
         const floatSmooth = Math.sin(t * 3.1) * 2.2;
-        const balonCx = clamp(pos.x + pos.drawnWidth / 2, 62, 576 - 62);
+        const balonCx = clamp(pos.x + pos.drawnWidth / 2, 62, canvasW - 62);
         const balonCy = Math.max(24, pos.y - 22 + floatSmooth);
         this.drawSpeechBubble(ctx, balonCx, balonCy, cleanRecipient, bubbleAlpha, bubbleScale);
       }
