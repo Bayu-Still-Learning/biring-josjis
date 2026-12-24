@@ -529,6 +529,9 @@ recordBtn.addEventListener('click', () => {
 
 // Expose simple debug/inspection helper
 window.__christmasApp = {
+  rerender() {
+    renderFrame(elapsed);
+  },
   setTime(sec) {
     elapsed = sec;
     renderFrame(elapsed);

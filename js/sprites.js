@@ -530,6 +530,42 @@ function drawMiniStar(ctx, cx, cy, t, phase) {
   ctx.restore();
 }
 
+function initCharacterImages() {
+  if (typeof window.CHARACTER_IMAGES_PATCHED !== 'undefined') return;
+  window.CHARACTER_IMAGES_PATCHED = true;
+  window.CHARACTER_IMAGES = [
+    { src: './img/gambar1.png', image: null, loaded: false },
+    { src: './img/gambar2.png', image: null, loaded: false },
+    { src: './img/gambar3.png', image: null, loaded: false },
+    { src: './img/gambar4.png', image: null, loaded: false },
+  ];
+  window.CHARACTER_TARGET_HEIGHT = 86;
+  // Variabel posisi relatif terhadap baselineY agar mudah diatur manual & responsif terhadap mode Code / Fullscreen
+  window.CHARACTER_POSITIONS = [
+    { x: 64,  offsetY: -102 }, // Karakter 1: bawah kiri (di kiri kado, kaki aman di atas tepi bawah)
+    { x: 400, offsetY: -102 }, // Karakter 2: bawah kanan (di kanan kado, memberi ruang rapi untuk 5 kado)
+    { x: 24,  offsetY: -315 }, // Karakter 3: sisi kiri tengah pohon (area kosong luar cabang pohon)
+    { x: 472, offsetY: -315 }, // Karakter 4: sisi kanan tengah pohon (area kosong luar cabang pohon)
+  ];
+  for (const char of window.CHARACTER_IMAGES) {
+    const img = new Image();
+    img.onload = () => {
+      char.loaded = true;
+      if (window.__christmasApp && typeof window.__christmasApp.rerender === 'function') {
+        window.__christmasApp.rerender();
+      }
+    };
+    img.onerror = () => {
+      console.warn('Gagal memuat gambar karakter:', char.src);
+    };
+    img.src = char.src;
+    char.image = img;
+  }
+}
+
+// Preload keempat gambar langsung saat skrip dimuat (t = 0) agar siap sebelum t = 12.8s di GitHub Pages
+initCharacterImages();
+
 // ---------------------------------------------------------------------------
 // Main Foreground Controller
 // ---------------------------------------------------------------------------
@@ -636,30 +672,8 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
   }
 
   drawCharacters(ctx, t, recipient = 'josjis', baselineY = 654, sceneH = 690) {
+    initCharacterImages();
     if (t < 12.8) return;
-
-    if (typeof window.CHARACTER_IMAGES_PATCHED === 'undefined') {
-      window.CHARACTER_IMAGES_PATCHED = true;
-      window.CHARACTER_IMAGES = [
-        { src: 'img/gambar1.png', image: null, loaded: false },
-        { src: 'img/gambar2.png', image: null, loaded: false },
-        { src: 'img/gambar3.png', image: null, loaded: false },
-        { src: 'img/gambar4.png', image: null, loaded: false },
-      ];
-      window.CHARACTER_TARGET_HEIGHT = 86;
-      // Variabel posisi relatif terhadap baselineY agar mudah diatur manual & responsif terhadap mode Code / Fullscreen
-      window.CHARACTER_POSITIONS = [
-        { x: 64,  offsetY: -102 }, // Karakter 1: bawah kiri (di kiri kado, kaki aman di atas tepi bawah)
-        { x: 400, offsetY: -102 }, // Karakter 2: bawah kanan (di kanan kado, memberi ruang rapi untuk 5 kado)
-        { x: 24,  offsetY: -315 }, // Karakter 3: sisi kiri tengah pohon (area kosong luar cabang pohon)
-        { x: 472, offsetY: -315 }, // Karakter 4: sisi kanan tengah pohon (area kosong luar cabang pohon)
-      ];
-      for (const char of window.CHARACTER_IMAGES) {
-        char.image = new Image();
-        char.image.onload = () => { char.loaded = true; };
-        char.image.src = char.src;
-      }
-    }
 
     ctx.imageSmoothingEnabled = false;
     const IMGS = window.CHARACTER_IMAGES;
