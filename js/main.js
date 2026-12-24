@@ -166,12 +166,19 @@ function renderSceneToContext(targetCtx, t) {
   tree.draw(targetCtx, t, 150 + yShift);
   sprites.drawBanner(targetCtx, t, 102 + yShift);
   sprites.drawPresents(targetCtx, t, 654 + yShift);
+  sprites.drawVignette(targetCtx, sceneH);
+
+  // Pastikan state context bersih sebelum menggambar 4 karakter PNG di lapisan paling atas
+  targetCtx.globalAlpha = 1;
+  targetCtx.globalCompositeOperation = 'source-over';
+  targetCtx.shadowBlur = 0;
+  targetCtx.filter = 'none';
+
   // Pass trimmed recipient directly (fallback only if undefined/null, not when explicitly cleared)
   const recipientName = recipientInput.value.trim();
   sprites.drawCharacters(targetCtx, t, recipientName, 654 + yShift, sceneH, WIDTH);
   sprites.drawAmbientFireflies(targetCtx, t, 654 + yShift);
   sprites.drawClickBursts(targetCtx, t);
-  sprites.drawVignette(targetCtx, sceneH);
 
   targetCtx.restore();
 

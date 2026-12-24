@@ -585,33 +585,14 @@ function drawMagicSparkleBurst(ctx, cx, cy, age, seedOffset) {
   ctx.restore();
 }
 
-function buildCachedSprite(img, targetHeight) {
-  try {
-    if (!img || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
-    const scaleFactor = 2; // 2x supersampling untuk HiDPI di HP agar tetap tajam & ringan di GPU
-    const outH = Math.max(1, Math.round(targetHeight * scaleFactor));
-    const outW = Math.max(1, Math.round(img.naturalWidth * (outH / img.naturalHeight)));
-    const off = document.createElement('canvas');
-    off.width = outW;
-    off.height = outH;
-    const octx = off.getContext('2d');
-    if (!octx) return null;
-    octx.imageSmoothingEnabled = false;
-    octx.drawImage(img, 0, 0, outW, outH);
-    return off;
-  } catch (_) {
-    return null;
-  }
-}
-
 function initCharacterImages() {
   if (typeof window.CHARACTER_IMAGES_PATCHED !== 'undefined') return;
   window.CHARACTER_IMAGES_PATCHED = true;
   window.CHARACTER_IMAGES = [
-    { src: './img/gambar1.png', image: null, spriteCanvas: null, loaded: false, retries: 0 },
-    { src: './img/gambar2.png', image: null, spriteCanvas: null, loaded: false, retries: 0 },
-    { src: './img/gambar3.png', image: null, spriteCanvas: null, loaded: false, retries: 0 },
-    { src: './img/gambar4.png', image: null, spriteCanvas: null, loaded: false, retries: 0 },
+    { src: './img/gambar1.png', image: null, loaded: false, retries: 0 },
+    { src: './img/gambar2.png', image: null, loaded: false, retries: 0 },
+    { src: './img/gambar3.png', image: null, loaded: false, retries: 0 },
+    { src: './img/gambar4.png', image: null, loaded: false, retries: 0 },
   ];
   window.CHARACTER_TARGET_HEIGHT = 86;
   // Rasio posisi X (0..1 terhadap lebar canvas 576) dan offsetY relatif terhadap baselineY
@@ -624,31 +605,20 @@ function initCharacterImages() {
 
   for (const char of window.CHARACTER_IMAGES) {
     const img = new Image();
-    img.decoding = 'async';
-    const finalizeLoad = () => {
+    const triggerRerender = () => {
       char.loaded = true;
-      if (!char.spriteCanvas) {
-        char.spriteCanvas = buildCachedSprite(img, window.CHARACTER_TARGET_HEIGHT);
-      }
       if (window.__christmasApp && typeof window.__christmasApp.rerender === 'function') {
         window.__christmasApp.rerender();
       }
     };
-    img.onload = () => {
-      if (typeof img.decode === 'function') {
-        img.decode().then(finalizeLoad).catch(finalizeLoad);
-      } else {
-        finalizeLoad();
-      }
-    };
-    img.onerror = () => {
+    img.onload = triggerRerender;
+    img.onerror = (err) => {
+      console.error('Gagal memuat gambar karakter:', char.src, err);
       if (char.retries < 2) {
         char.retries += 1;
         setTimeout(() => {
           img.src = `${char.src}?retry=${char.retries}`;
         }, 700 * char.retries);
-      } else {
-        console.warn('Gagal memuat gambar karakter:', char.src);
       }
     };
     img.src = char.src;
@@ -909,6 +879,12 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
     let totalH = rows * barisH + (rows - 1) * gapY;
     let startY = yCenter - totalH / 2;
     let row2Info = null;
+    // Hitung posisi shimmer sweep jika banner sudah tampil penuh
+    const sweepPeriod = 5.0;
+    const sweepLocal = reveal >= 0.98 ? ((t - 11.0) % sweepPeriod) : -1;
+    const sweepActive = sweepLocal >= 0 && sweepLocal <= 1.25;
+    const sweepX = sweepActive ? (80 + (sweepLocal / 1.25) * 416) : -9999;
+
     // Render per baris, di-center
     ctx.save();
     ctx.shadowColor = 'rgba(255, 130, 40, 0.55)';
@@ -930,14 +906,25 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
         const glyph = PIXEL_FONT[char] || PIXEL_FONT[' '];
         const cols = glyph[0].length;
         for (let r = 0; r < 7; r++) {
-          ctx.fillStyle = BANNER_GRADIENT[r];
           for (let c = 0; c < cols; c++) {
             if (glyph[r][c] !== '1') continue;
             const px = startX + (cursorCol + c) * scale;
             if (px > maxVisibleX) continue;
             const fade = clamp((maxVisibleX - px) / 14, 0, 1);
             ctx.globalAlpha = fade;
+            ctx.fillStyle = BANNER_GRADIENT[r];
             ctx.fillRect(px, y + r * scale, scale - 0.35, scale - 0.35);
+
+            // Kilau shimmer hanya menyapu pixel hurufnya saja (tanpa kotak transparan)
+            if (sweepActive) {
+              const dist = Math.abs(px - sweepX);
+              if (dist < 32) {
+                const hi = (1 - dist / 32) * 0.72 * fade;
+                ctx.globalAlpha = hi;
+                ctx.fillStyle = '#fffef0';
+                ctx.fillRect(px, y + r * scale, scale - 0.35, scale - 0.35);
+              }
+            }
           }
         }
         cursorCol += cols + letterGap;
@@ -984,23 +971,21 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
     }
     ctx.restore();
 
-    // Shimmer sweep halus menyapu huruf banner sesekali setelah muncul penuh
-    if (reveal >= 0.98) {
-      const sweepPeriod = 5.0;
-      const sweepLocal = (t - 11.0) % sweepPeriod;
-      if (sweepLocal >= 0 && sweepLocal <= 1.25) {
-        const sp = sweepLocal / 1.25;
-        const sweepX = 80 + sp * 416;
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        const grad = ctx.createLinearGradient(sweepX - 36, startY, sweepX + 36, startY + totalH);
-        grad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-        grad.addColorStop(0.5, 'rgba(255, 252, 224, 0.28)');
-        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        ctx.fillStyle = grad;
-        ctx.fillRect(sweepX - 36, startY - 4, 72, totalH + 8);
-        ctx.restore();
-      }
+    // Glow bulat sangat lembut mengikuti sweep tanpa sudut kotak sama sekali
+    if (sweepActive) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const glowR = 46;
+      const gy = startY + totalH * 0.5;
+      const rad = ctx.createRadialGradient(sweepX, gy, 2, sweepX, gy, glowR);
+      rad.addColorStop(0, 'rgba(255, 248, 215, 0.20)');
+      rad.addColorStop(0.55, 'rgba(255, 220, 140, 0.06)');
+      rad.addColorStop(1, 'rgba(255, 220, 140, 0)');
+      ctx.fillStyle = rad;
+      ctx.beginPath();
+      ctx.arc(sweepX, gy, glowR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
     // Bintang sama seperti semula, tepat mengapit banner baris pertama
     let widthBaris1 = (() => { // Panjang banner baris 1
@@ -1099,7 +1084,14 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
     const ENTER_DUR = 0.7;
     if (t < BANNER_START_T) return;
 
+    // Reset state canvas sebelum menggambar karakter agar tidak mewarisi alpha=0 / composite / filter
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowBlur = 0;
+    ctx.filter = 'none';
     ctx.imageSmoothingEnabled = false;
+
     const IMGS = window.CHARACTER_IMAGES;
     const targetHeight = typeof window.CHARACTER_TARGET_HEIGHT === 'number'
       ? window.CHARACTER_TARGET_HEIGHT
@@ -1114,38 +1106,35 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
     ];
 
     const actualDrawPositions = [];
+    const forceFullVisible = t >= BANNER_START_T + 2.0; // >= 10.8s: semua karakter dijamin alpha = 1
 
     for (let i = 0; i < IMGS.length; i++) {
       const charStart = BANNER_START_T + i * STAGGER_GAP;
       const age = t - charStart;
-      if (age < 0) {
+      if (age < 0 && !forceFullVisible) {
         actualDrawPositions.push(null);
         continue;
       }
 
-      const enterP = clamp(age / ENTER_DUR, 0, 1);
-      const isEntered = enterP >= 0.999;
-      const fadeIn = isEntered ? 1 : Math.max(0.08, easeOutCubic(enterP));
-      const popScale = isEntered ? 1 : easePopScale(enterP);
-      const slideUpY = isEntered ? 0 : (1 - easeOutCubic(enterP)) * 30;
+      const progress = Math.max(0, Math.min(1, age / ENTER_DUR));
+      const isEntered = forceFullVisible || progress >= 1;
+      const fadeIn = isEntered ? 1 : Math.max(0.1, Math.min(1, easeOutCubic(progress)));
+      const popScale = isEntered ? 1 : easePopScale(progress);
+      const slideUpY = isEntered ? 0 : (1 - easeOutCubic(progress)) * 30;
 
       const char = IMGS[i];
       const slot = slots[i] || { ratioX: (40 + i * 110) / 576, x: 40 + i * 110, offsetY: -102 };
-      const floatBlend = isEntered ? 1 : easeOutCubic(enterP);
+      const floatBlend = isEntered ? 1 : easeOutCubic(progress);
       const floatY = Math.sin(t * 2.5 + i) * 7 * floatBlend;
       const swayAngle = Math.sin(t * 2 + i) * 0.04 * floatBlend;
 
       const img = char.image;
       const isReady = Boolean(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
       if (isReady) {
-        if (!char.spriteCanvas) {
-          char.spriteCanvas = buildCachedSprite(img, targetHeight);
-        }
-        const drawSource = char.spriteCanvas || img;
         const drawnHeight = targetHeight;
         const drawnWidth = img.naturalWidth * (drawnHeight / img.naturalHeight);
 
-        // Hitung posisi X secara proporsional terhadap lebar kanvas agar selalu aman di dalam layar
+        // Hitung posisi X secara proporsional terhadap lebar kanvas agar selalu aman di layar
         const rawX = typeof slot.ratioX === 'number' ? slot.ratioX * canvasW : slot.x;
         const clampedX = clamp(rawX, 8, canvasW - drawnWidth - 8);
         const baseY = clamp(baselineY + slot.offsetY + floatY, 8, sceneH - drawnHeight - 8);
@@ -1175,14 +1164,15 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
         ctx.fill();
         ctx.restore();
 
-        // 2) Gambar karakter tajam (menggunakan offscreen spriteCanvas agar ringan & bebas bug shadowBlur di HP)
+        // 2) Gambar langsung img PNG di lapisan atas dengan alpha terjaga
         ctx.save();
+        ctx.globalAlpha = fadeIn;
+        ctx.globalCompositeOperation = 'source-over';
         ctx.imageSmoothingEnabled = false;
         ctx.translate(cx, cy);
         ctx.rotate(swayAngle);
         ctx.scale(popScale, popScale);
-        ctx.globalAlpha = fadeIn;
-        ctx.drawImage(drawSource, -drawnWidth / 2, -drawnHeight / 2, drawnWidth, drawnHeight);
+        ctx.drawImage(img, -drawnWidth / 2, -drawnHeight / 2, drawnWidth, drawnHeight);
         ctx.restore();
 
         // 3) Ledakan partikel magic sparkle burst tepat saat karakter muncul
@@ -1217,6 +1207,7 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
         this.drawSpeechBubble(ctx, balonCx, balonCy, cleanRecipient, bubbleAlpha, bubbleScale);
       }
     }
+    ctx.restore();
   }
 
   drawSpeechBubble(ctx, cx, cy, text, alpha, scale = 1) {
