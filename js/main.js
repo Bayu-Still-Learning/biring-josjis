@@ -162,12 +162,14 @@ function renderSceneToContext(targetCtx, t) {
   targetCtx.clip();
 
   snow.draw(targetCtx, t, sceneH);
+  sprites.drawBackdropEffects(targetCtx, t, sceneH, yShift);
   tree.draw(targetCtx, t, 150 + yShift);
   sprites.drawBanner(targetCtx, t, 102 + yShift);
   sprites.drawPresents(targetCtx, t, 654 + yShift);
   // Pass trimmed recipient directly (fallback only if undefined/null, not when explicitly cleared)
   const recipientName = recipientInput.value.trim();
   sprites.drawCharacters(targetCtx, t, recipientName, 654 + yShift, sceneH);
+  sprites.drawVignette(targetCtx, sceneH);
 
   targetCtx.restore();
 

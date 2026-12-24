@@ -13,6 +13,23 @@ function easeOutCubic(x) {
   return 1 - Math.pow(1 - c, 3);
 }
 
+// Smooth pop-in scale: 0.30 -> 1.08 -> 1.00
+function easePopScale(x) {
+  const c = clamp(x, 0, 1);
+  if (c < 0.68) {
+    const p = easeOutCubic(c / 0.68);
+    return 0.3 + (1.08 - 0.3) * p;
+  }
+  const p = (c - 0.68) / 0.32;
+  const smooth = p * p * (3 - 2 * p);
+  return 1.08 - 0.08 * smooth;
+}
+
+function hash1(n) {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
 // ---------------------------------------------------------------------------
 // 5x7 Pixel Font for "MERRY CHRISTMAS"
 // ---------------------------------------------------------------------------
@@ -518,15 +535,53 @@ function drawPixelSprite(ctx, sprite, cx, bottomY, scale, reveal, t) {
 // ---------------------------------------------------------------------------
 // Twinkling 4-point pixel star
 // ---------------------------------------------------------------------------
-function drawMiniStar(ctx, cx, cy, t, phase) {
+function drawMiniStar(ctx, cx, cy, t, phase, scaleMul = 1) {
   const pulse = 0.55 + 0.45 * Math.sin(t * 4.2 + phase);
   ctx.save();
   ctx.globalAlpha = pulse;
+  ctx.translate(cx, cy);
+  ctx.scale(scaleMul, scaleMul);
   ctx.fillStyle = '#fff9d6';
-  ctx.fillRect(cx - 1, cy - 5, 2, 10);
-  ctx.fillRect(cx - 5, cy - 1, 10, 2);
+  ctx.fillRect(-1, -5, 2, 10);
+  ctx.fillRect(-5, -1, 10, 2);
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(cx - 2, cy - 2, 4, 4);
+  ctx.fillRect(-2, -2, 4, 4);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Magic sparkle burst around character center when appearing
+// ---------------------------------------------------------------------------
+function drawMagicSparkleBurst(ctx, cx, cy, age, seedOffset) {
+  if (age < 0 || age > 1.05) return;
+  const p = age / 1.05;
+  const colors = ['#fff9d6', '#ffd166', '#ffffff', '#ffecb3', '#ffe082'];
+  const count = 16;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < count; k++) {
+    const angle = (k / count) * Math.PI * 2 + (hash1(seedOffset + k * 3.1) - 0.5) * 0.45;
+    const speed = 26 + hash1(seedOffset + k * 7.7) * 42;
+    const dist = easeOutCubic(p) * speed;
+    const px = cx + Math.cos(angle) * dist;
+    const py = cy + Math.sin(angle) * dist - p * 8;
+
+    const fade = p < 0.2 ? p / 0.2 : Math.pow(1 - (p - 0.2) / 0.8, 1.5);
+    const sz = (1.6 + hash1(seedOffset + k * 11.3) * 2.2) * (1 - p * 0.45);
+    ctx.globalAlpha = clamp(fade * 0.95, 0, 1);
+    ctx.fillStyle = colors[k % colors.length];
+
+    if (k % 3 === 0) {
+      // Cross sparkle
+      ctx.fillRect(px - sz * 1.4, py - 0.6, sz * 2.8, 1.2);
+      ctx.fillRect(px - 0.6, py - sz * 1.4, 1.2, sz * 2.8);
+    } else {
+      ctx.beginPath();
+      ctx.arc(px, py, sz * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   ctx.restore();
 }
 
@@ -571,6 +626,101 @@ initCharacterImages();
 // ---------------------------------------------------------------------------
 window.ChristmasApp = window.ChristmasApp || {};
 window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
+  // Efek sinematik di belakang pohon: ambient glow hangat/kebiruan & bintang jatuh diagonal
+  drawBackdropEffects(ctx, t, sceneH = 690, yShift = 0) {
+    ctx.save();
+
+    // 1) Aura cahaya ambient lembut di belakang bintang puncak & badan tengah pohon
+    const treeGlowFade = easeOutCubic(t / 2.5);
+    const pulse = 0.88 + 0.12 * Math.sin(t * 1.6);
+    if (treeGlowFade > 0.01) {
+      ctx.globalCompositeOperation = 'lighter';
+
+      // Aura hangat di belakang bintang puncak
+      const starX = 288;
+      const starY = 192 + yShift;
+      const starAura = ctx.createRadialGradient(starX, starY, 6, starX, starY, 155);
+      starAura.addColorStop(0, `rgba(255, 224, 130, ${0.14 * treeGlowFade * pulse})`);
+      starAura.addColorStop(0.45, `rgba(255, 175, 85, ${0.055 * treeGlowFade * pulse})`);
+      starAura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = starAura;
+      ctx.beginPath();
+      ctx.arc(starX, starY, 155, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Aura emas-kebiruan redup di belakang tengah pohon
+      const midX = 288;
+      const midY = 400 + yShift;
+      const midAura = ctx.createRadialGradient(midX, midY, 18, midX, midY, 240);
+      midAura.addColorStop(0, `rgba(64, 175, 210, ${0.10 * treeGlowFade})`);
+      midAura.addColorStop(0.55, `rgba(255, 200, 120, ${0.045 * treeGlowFade * pulse})`);
+      midAura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = midAura;
+      ctx.beginPath();
+      ctx.arc(midX, midY, 240, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2) Bintang jatuh diagonal cepat setiap beberapa detik di area langit
+    const cycle = 4.6;
+    const cycleIdx = Math.floor(t / cycle);
+    const localT = t - cycleIdx * cycle;
+    const streakDur = 0.72;
+    if (t > 1.2 && localT >= 0.35 && localT <= 0.35 + streakDur) {
+      const p = (localT - 0.35) / streakDur;
+      const dir = cycleIdx % 2 === 0 ? 1 : -1;
+      const startX = dir > 0 ? 60 + hash1(cycleIdx * 13.7) * 210 : 516 - hash1(cycleIdx * 13.7) * 210;
+      const startY = 36 + hash1(cycleIdx * 7.3) * 145;
+      const travelX = dir * 235 * easeOutCubic(p);
+      const travelY = 128 * easeOutCubic(p);
+      const headX = startX + travelX;
+      const headY = startY + travelY;
+      const tailP = Math.max(0, p - 0.34);
+      const tailX = startX + dir * 235 * easeOutCubic(tailP);
+      const tailY = startY + 128 * easeOutCubic(tailP);
+
+      const alpha = p < 0.2 ? p / 0.2 : Math.pow(1 - (p - 0.2) / 0.8, 1.3);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = clamp(alpha * 0.85, 0, 1);
+
+      const grad = ctx.createLinearGradient(tailX, tailY, headX, headY);
+      grad.addColorStop(0, 'rgba(180, 230, 255, 0)');
+      grad.addColorStop(0.65, 'rgba(215, 244, 255, 0.55)');
+      grad.addColorStop(1, 'rgba(255, 252, 235, 1)');
+
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(tailX, tailY);
+      ctx.lineTo(headX, headY);
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(headX, headY, 1.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // Vignette halus di tepi layar scene agar fokus mata tertuju ke tengah
+  drawVignette(ctx, sceneH = 690) {
+    ctx.save();
+    const cx = 288;
+    const cy = sceneH * 0.5;
+    const outerR = Math.hypot(cx, cy) * 1.06;
+    const innerR = Math.min(288, sceneH * 0.48) * 0.62;
+    const vig = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(0.68, 'rgba(2, 6, 12, 0.14)');
+    vig.addColorStop(1, 'rgba(1, 3, 7, 0.54)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, 576, sceneH);
+    ctx.restore();
+  }
+
   drawBanner(ctx, t, yCenter = 104) {
     if (t < 8.8) return;
     // Banner dua baris: Baris 1 "MERRY CHRISTMAS", Baris 2 "biringcu🌻" (emoji pisah)
@@ -588,6 +738,7 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
     let gapY = 8; // jarak antar baris
     let totalH = rows * barisH + (rows - 1) * gapY;
     let startY = yCenter - totalH / 2;
+    let row2Info = null;
     // Render per baris, di-center
     ctx.save();
     ctx.shadowColor = 'rgba(255, 130, 40, 0.55)';
@@ -634,6 +785,7 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
         const emojiY = y + (barisH / 2) + 1;
         ctx.fillText(emoji, emojiX, emojiY);
         ctx.restore();
+        row2Info = { startX, totalW, y, emojiX, emojiY, emojiSize };
       }
     }
     ctx.restore();
@@ -654,6 +806,34 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
     if (reveal > 0.92) {
       drawMiniStar(ctx, x1 + widthBaris1 + 24, y1, t, 2.2);
     }
+
+    // Kilauan kecil (sparkle twinkle) berkedip di sekitar banner & emoji 🌻 setelah banner selesai muncul
+    if (reveal >= 0.9) {
+      const twinkleFade = clamp((reveal - 0.9) / 0.1, 0, 1);
+      const sparkles = [
+        { x: x1 + 28, y: startY - 7, phase: 0.4, speed: 5.2 },
+        { x: x1 + widthBaris1 * 0.52, y: startY - 9, phase: 1.7, speed: 4.6 },
+        { x: x1 + widthBaris1 - 18, y: startY - 6, phase: 2.9, speed: 5.6 },
+        row2Info ? { x: row2Info.startX - 16, y: row2Info.y + 14, phase: 3.5, speed: 4.8 } : null,
+        row2Info ? { x: row2Info.emojiX + row2Info.emojiSize + 10, y: row2Info.emojiY - 9, phase: 4.1, speed: 5.8 } : null,
+        row2Info ? { x: row2Info.emojiX + 8, y: row2Info.emojiY + 17, phase: 5.0, speed: 5.0 } : null,
+      ];
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const sp of sparkles) {
+        if (!sp) continue;
+        const tw = Math.pow(0.5 + 0.5 * Math.sin(t * sp.speed + sp.phase), 3);
+        if (tw < 0.08) continue;
+        ctx.globalAlpha = tw * twinkleFade * 0.92;
+        const r = 1.5 + tw * 3.8;
+        ctx.fillStyle = '#fff9d6';
+        ctx.fillRect(sp.x - r, sp.y - 0.7, r * 2, 1.4);
+        ctx.fillRect(sp.x - 0.7, sp.y - r, 1.4, r * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(sp.x - 1, sp.y - 1, 2, 2);
+      }
+      ctx.restore();
+    }
   }
 
   drawPresents(ctx, t, baselineY = 656) {
@@ -673,7 +853,11 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
 
   drawCharacters(ctx, t, recipient = 'josjis', baselineY = 654, sceneH = 690) {
     initCharacterImages();
-    if (t < 12.8) return;
+    // Tahan keempat karakter hingga teks "MERRY CHRISTMAS BIRINGCU 🌻" mulai muncul (t = 8.8s)
+    const BANNER_START_T = 8.8;
+    const STAGGER_GAP = 0.3;
+    const ENTER_DUR = 0.7;
+    if (t < BANNER_START_T) return;
 
     ctx.imageSmoothingEnabled = false;
     const IMGS = window.CHARACTER_IMAGES;
@@ -689,14 +873,26 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
       { x: 472, offsetY: -315 },
     ];
 
-    const fadeIn = easeOutCubic((t - 12.8) / 0.9);
     const actualDrawPositions = [];
 
     for (let i = 0; i < IMGS.length; i++) {
+      const charStart = BANNER_START_T + i * STAGGER_GAP;
+      const age = t - charStart;
+      if (age < 0) {
+        actualDrawPositions.push(null);
+        continue;
+      }
+
+      const enterP = clamp(age / ENTER_DUR, 0, 1);
+      const fadeIn = easeOutCubic(enterP);
+      const popScale = easePopScale(enterP);
+      const slideUpY = (1 - easeOutCubic(enterP)) * 30;
+
       const char = IMGS[i];
       const slot = slots[i] || { x: 40 + i * 110, offsetY: -102 };
-      const floatY = Math.sin(t * 2.5 + i) * 7;
-      const swayAngle = Math.sin(t * 2 + i) * 0.04;
+      const floatBlend = easeOutCubic(enterP);
+      const floatY = Math.sin(t * 2.5 + i) * 7 * floatBlend;
+      const swayAngle = Math.sin(t * 2 + i) * 0.04 * floatBlend;
 
       if (char.image && char.image.complete && char.image.naturalWidth > 0 && char.image.naturalHeight > 0) {
         const img = char.image;
@@ -705,62 +901,88 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
 
         // Pastikan posisi tidak melewati batas kiri/kanan/bawah area scene aktif
         const clampedX = clamp(slot.x, 8, 576 - drawnWidth - 8);
-        const rawY = baselineY + slot.offsetY + floatY;
-        const clampedY = clamp(rawY, 8, sceneH - drawnHeight - 8);
+        const baseY = clamp(baselineY + slot.offsetY + floatY, 8, sceneH - drawnHeight - 8);
+        const drawY = baseY + slideUpY;
+        const cx = clampedX + drawnWidth / 2;
+        const cy = drawY + drawnHeight / 2;
 
+        // 1) Halo / radial soft glow berdenyut lembut di belakang karakter
+        const haloPulse = 0.8 + 0.2 * Math.sin(t * 2.8 + i * 1.4);
+        const haloRadius = Math.max(drawnWidth, drawnHeight) * 0.82 * popScale * haloPulse;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const haloGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, haloRadius);
+        haloGrad.addColorStop(0, `rgba(255, 244, 175, ${0.32 * fadeIn * haloPulse})`);
+        haloGrad.addColorStop(0.55, `rgba(255, 200, 110, ${0.12 * fadeIn * haloPulse})`);
+        haloGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = haloGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, haloRadius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // 2) Gambar karakter dengan pop-in scale, fade-in, slide-up, sway, & soft glow
         ctx.save();
         ctx.imageSmoothingEnabled = false;
-        ctx.translate(clampedX + drawnWidth / 2, clampedY + drawnHeight / 2);
+        ctx.translate(cx, cy);
         ctx.rotate(swayAngle);
+        ctx.scale(popScale, popScale);
 
-        // Soft glow di belakang karakter
         ctx.globalAlpha = 0.24 * fadeIn;
         ctx.shadowColor = '#fff6b3';
-        ctx.shadowBlur = 24;
+        ctx.shadowBlur = 22;
         ctx.drawImage(img, -drawnWidth / 2, -drawnHeight / 2, drawnWidth, drawnHeight);
 
-        // Gambar utama pixel art tajam
         ctx.shadowBlur = 0;
         ctx.globalAlpha = fadeIn;
         ctx.drawImage(img, -drawnWidth / 2, -drawnHeight / 2, drawnWidth, drawnHeight);
         ctx.restore();
 
-        actualDrawPositions.push({ x: clampedX, y: clampedY, drawnWidth, drawnHeight });
+        // 3) Ledakan partikel magic sparkle burst tepat saat karakter muncul
+        drawMagicSparkleBurst(ctx, cx, cy, age, (i + 1) * 37.3);
+
+        actualDrawPositions.push({ x: clampedX, y: drawY, drawnWidth, drawnHeight });
       } else {
         actualDrawPositions.push({
           x: slot.x,
-          y: baselineY + slot.offsetY + floatY,
+          y: baselineY + slot.offsetY + floatY + slideUpY,
           drawnWidth: targetHeight,
           drawnHeight: targetHeight,
         });
       }
     }
 
-    // Balon ucapan "josjis" tepat di ATAS kepala Karakter 2 (kanan bawah, index 1)
-    if (t >= 17.0 && actualDrawPositions.length > 1) {
-      const pop = easeOutCubic((t - 17.0) / 0.75);
+    // Balon ucapan "josjis" muncul ~0.4s setelah Karakter 2 (index 1) selesai pop-in
+    const char2FinishT = BANNER_START_T + 1 * STAGGER_GAP + ENTER_DUR; // 9.8s
+    const bubbleStartT = char2FinishT + 0.4; // 10.2s
+    if (t >= bubbleStartT && actualDrawPositions.length > 1 && actualDrawPositions[1]) {
+      const bubbleP = clamp((t - bubbleStartT) / 0.55, 0, 1);
+      const bubbleAlpha = easeOutCubic(bubbleP);
+      const bubbleScale = easePopScale(bubbleP);
       const cleanRecipient = typeof recipient === 'string' ? recipient.trim() : 'josjis';
       if (cleanRecipient.length > 0) {
         const pos = actualDrawPositions[1];
         // Jaga agar balon ucapan tidak terpotong di tepi kanan canvas (576px)
         const balonCx = clamp(pos.x + pos.drawnWidth / 2, 62, 576 - 62);
         const balonCy = Math.max(24, pos.y - 22);
-        this.drawSpeechBubble(ctx, balonCx, balonCy, cleanRecipient, pop);
+        this.drawSpeechBubble(ctx, balonCx, balonCy, cleanRecipient, bubbleAlpha, bubbleScale);
       }
     }
   }
 
-  drawSpeechBubble(ctx, cx, cy, text, alpha) {
+  drawSpeechBubble(ctx, cx, cy, text, alpha, scale = 1) {
     if (alpha <= 0) return;
     ctx.save();
     ctx.globalAlpha = alpha;
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
     ctx.font = 'bold 13px ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace';
     const textW = ctx.measureText(text).width;
     const padX = 14;
     const w = Math.max(64, Math.ceil(textW + padX * 2));
     const h = 28;
-    const x = Math.round(cx - w / 2);
-    const y = Math.round(cy - h / 2);
+    const x = Math.round(-w / 2);
+    const y = Math.round(-h / 2);
     const r = 7;
 
     ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
@@ -772,9 +994,9 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
     ctx.fill();
 
     ctx.beginPath();
-    ctx.moveTo(cx - 5, y + h - 1);
-    ctx.lineTo(cx + 5, y + h - 1);
-    ctx.lineTo(cx, y + h + 6);
+    ctx.moveTo(-5, y + h - 1);
+    ctx.lineTo(5, y + h - 1);
+    ctx.lineTo(0, y + h + 6);
     ctx.closePath();
     ctx.fill();
 
@@ -782,7 +1004,7 @@ window.ChristmasApp.ForegroundSprites = class ForegroundSprites {
     ctx.fillStyle = '#22262e';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, cx, y + h / 2 + 0.5);
+    ctx.fillText(text, 0, y + h / 2 + 0.5);
     ctx.restore();
   }
 };
