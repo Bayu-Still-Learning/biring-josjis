@@ -169,6 +169,8 @@ function renderSceneToContext(targetCtx, t) {
   // Pass trimmed recipient directly (fallback only if undefined/null, not when explicitly cleared)
   const recipientName = recipientInput.value.trim();
   sprites.drawCharacters(targetCtx, t, recipientName, 654 + yShift, sceneH);
+  sprites.drawAmbientFireflies(targetCtx, t, 654 + yShift);
+  sprites.drawClickBursts(targetCtx, t);
   sprites.drawVignette(targetCtx, sceneH);
 
   targetCtx.restore();
@@ -225,8 +227,25 @@ replayBtn.addEventListener('click', () => {
   if (isExporting) return;
   elapsed = 0;
   playing = true;
+  sprites.resetEffects();
   replayMusic();
   updateHud();
+});
+
+// Interaktivitas ajaib: klik atau sentuh area kanvas pohon memicu ledakan partikel keemasan
+canvas.addEventListener('pointerdown', (e) => {
+  if (isExporting) return;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const cx = ((e.clientX - rect.left) / rect.width) * WIDTH;
+  const cy = ((e.clientY - rect.top) / rect.height) * HEIGHT;
+  const activeH = showCode ? SCENE_H_WITH_CODE : HEIGHT;
+  if (cy <= activeH) {
+    sprites.spawnClickBurst(cx, cy, elapsed);
+    if (!playing) {
+      renderFrame(elapsed);
+    }
+  }
 });
 
 toggleCodeBtn.addEventListener('click', () => {
@@ -273,6 +292,7 @@ window.addEventListener('keydown', (e) => {
     if (!isExporting) {
       elapsed = 0;
       playing = true;
+      sprites.resetEffects();
       replayMusic();
       updateHud();
     }

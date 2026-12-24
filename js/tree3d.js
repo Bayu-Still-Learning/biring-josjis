@@ -301,17 +301,25 @@ window.ChristmasApp.AsciiTree3D = class AsciiTree3D {
 
         const twinkle = 0.72 + 0.28 * Math.sin(t * 4.6 + i * 1.15 + s * 2.7);
         const front = clamp((z + 0.18) / 1.18, 0, 1);
-        const energy = Math.pow(front, 1.05) * twinkle;
+
+        // Gelombang cahaya (shimmer wave) mengalir naik & turun melewati lilitan lampu pohon
+        const waveCycle = t % 4.5;
+        const goingUp = Math.floor(t / 4.5) % 2 === 0;
+        const wavePos = goingUp ? (waveCycle / 2.6) : (1 - waveCycle / 2.6);
+        const distWave = waveCycle <= 2.6 ? Math.abs(u - wavePos) : 1;
+        const shimmerBoost = distWave < 0.14 ? (1 - distWave / 0.14) * 0.42 : 0;
+
+        const energy = Math.pow(front, 1.05) * twinkle + shimmerBoost * front;
         if (energy < 0.15) continue;
 
         // Every 5th bulb is a stronger pinpoint sparkle peak along the spiral
-        const isPeak = i % 5 === 0;
+        const isPeak = i % 5 === 0 || shimmerBoost > 0.22;
         const warm = i % 3 !== 0;
         this.activeLights.push({
           col: x,
           row,
           z,
-          energy: clamp(energy * (isPeak ? 1.28 : 0.88), 0, 1.28),
+          energy: clamp(energy * (isPeak ? 1.28 : 0.88), 0, 1.35),
           warm,
           isPeak,
         });
@@ -664,18 +672,27 @@ window.ChristmasApp.AsciiTree3D = class AsciiTree3D {
       }
     }
 
-    // Concentrated warm white-gold core glow at the star center
+    // Concentrated warm white-gold core glow & rotating cross lens flare rays at the star center
     if (pop > 0.15) {
       const px = originX + (cx + 0.5) * this.cw;
       const py = originY + (cy + 0.5) * this.ch;
       this.lightHalos.push({
         x: px,
         y: py,
-        radius: 34 * pop * pulse,
-        alpha: 0.58 * pop * pulse,
+        radius: 36 * pop * pulse,
+        alpha: 0.62 * pop * pulse,
         coreColor: 'rgba(255, 253, 232, 0.95)',
-        midColor: 'rgba(255, 206, 86, 0.42)',
+        midColor: 'rgba(255, 206, 86, 0.44)',
       });
+      this.starFlare = {
+        x: px,
+        y: py,
+        pop,
+        pulse,
+        angle: t * 0.18,
+      };
+    } else {
+      this.starFlare = null;
     }
   }
 
@@ -765,6 +782,39 @@ window.ChristmasApp.AsciiTree3D = class AsciiTree3D {
         ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
+    }
+
+    // 5) Crown star cross lens flare / rotating light rays
+    if (this.starFlare) {
+      const sf = this.starFlare;
+      const lenMain = 62 * sf.pop * sf.pulse;
+      const lenSub = 36 * sf.pop * sf.pulse;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(sf.x, sf.y);
+
+      const drawRay = (rotAngle, length, width, alpha) => {
+        ctx.save();
+        ctx.rotate(rotAngle);
+        ctx.globalAlpha = alpha * sf.pop;
+        const grad = ctx.createLinearGradient(-length, 0, length, 0);
+        grad.addColorStop(0, 'rgba(255, 225, 130, 0)');
+        grad.addColorStop(0.35, 'rgba(255, 235, 170, 0.42)');
+        grad.addColorStop(0.5, 'rgba(255, 255, 242, 0.95)');
+        grad.addColorStop(0.65, 'rgba(255, 235, 170, 0.42)');
+        grad.addColorStop(1, 'rgba(255, 225, 130, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, length, width, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      };
+
+      drawRay(sf.angle, lenMain, 1.4, 0.62 * sf.pulse);
+      drawRay(sf.angle + Math.PI / 2, lenMain * 0.85, 1.3, 0.54 * sf.pulse);
+      drawRay(-sf.angle * 0.6 + Math.PI / 4, lenSub, 1.0, 0.36 * sf.pulse);
+      drawRay(-sf.angle * 0.6 + (Math.PI * 3) / 4, lenSub, 1.0, 0.36 * sf.pulse);
       ctx.restore();
     }
   }
