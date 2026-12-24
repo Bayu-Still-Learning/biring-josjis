@@ -42,6 +42,12 @@ const timelineSlider = document.getElementById('timelineSlider');
 const timeLabel = document.getElementById('timeLabel');
 const recipientInput = document.getElementById('recipientInput');
 const exportToast = document.getElementById('exportToast');
+const bgMusic = document.getElementById('bgMusic') || (() => {
+  const audio = new Audio('img/lagu.mp3');
+  audio.loop = true;
+  audio.preload = 'auto';
+  return audio;
+})();
 
 // Read optional ?to=Name and ?t=seconds query parameters
 // Keep "josjis" default when ?to is absent; if ?to= is explicitly empty, leave cleared!
@@ -66,6 +72,60 @@ let playing = true;
 let showCode = true;
 let lastFrameMs = performance.now();
 let scrubbing = false;
+let musicUnlocked = false;
+
+function tryPlayMusic() {
+  if (!bgMusic) return;
+  const playPromise = bgMusic.play();
+  if (playPromise && typeof playPromise.then === 'function') {
+    playPromise
+      .then(() => {
+        musicUnlocked = true;
+        removeAutoplayFallbackListeners();
+      })
+      .catch(() => {
+        // Browser memblokir autoplay sebelum ada interaksi pengguna; tunggu klik/ketuk pertama
+      });
+  }
+}
+
+function pauseMusic() {
+  if (!bgMusic) return;
+  bgMusic.pause();
+}
+
+function replayMusic() {
+  if (!bgMusic) return;
+  try {
+    bgMusic.currentTime = 0;
+  } catch (_) {
+    // Abaikan jika metadata audio belum termuat
+  }
+  tryPlayMusic();
+}
+
+function onFirstUserInteraction() {
+  if (musicUnlocked) {
+    removeAutoplayFallbackListeners();
+    return;
+  }
+  if (playing && !isExporting) {
+    tryPlayMusic();
+  }
+}
+
+function removeAutoplayFallbackListeners() {
+  window.removeEventListener('pointerdown', onFirstUserInteraction, true);
+  window.removeEventListener('keydown', onFirstUserInteraction, true);
+  window.removeEventListener('touchstart', onFirstUserInteraction, true);
+}
+
+window.addEventListener('pointerdown', onFirstUserInteraction, true);
+window.addEventListener('keydown', onFirstUserInteraction, true);
+window.addEventListener('touchstart', onFirstUserInteraction, true);
+
+// Coba putar musik otomatis saat halaman pertama kali dibuka
+tryPlayMusic();
 
 // Export state
 let isExporting = false;
@@ -151,6 +211,11 @@ function loop(now) {
 playPauseBtn.addEventListener('click', () => {
   if (isExporting) return;
   playing = !playing;
+  if (playing) {
+    tryPlayMusic();
+  } else {
+    pauseMusic();
+  }
   updateHud();
 });
 
@@ -158,6 +223,7 @@ replayBtn.addEventListener('click', () => {
   if (isExporting) return;
   elapsed = 0;
   playing = true;
+  replayMusic();
   updateHud();
 });
 
@@ -194,12 +260,18 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (!isExporting) {
       playing = !playing;
+      if (playing) {
+        tryPlayMusic();
+      } else {
+        pauseMusic();
+      }
       updateHud();
     }
   } else if (e.key === 'r' || e.key === 'R') {
     if (!isExporting) {
       elapsed = 0;
       playing = true;
+      replayMusic();
       updateHud();
     }
   } else if (e.key === 'c' || e.key === 'C') {
